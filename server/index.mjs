@@ -6,7 +6,7 @@ import { env, stripeFlags, discordFlags, simulatedPaymentsEnabled } from './env.
 import { initDb, closeDb, dbInfo, flushSqlite } from './db.mjs';
 import { runInstall } from './install.mjs';
 import { apiDocs } from './docs.mjs';
-import { publicBaseUrl } from './auth.mjs';
+import { publicBaseUrl, attachContext } from './auth.mjs';
 import authRouter from './routes/auth.mjs';
 import shopRouter from './routes/shop.mjs';
 import clientRouter from './routes/client.mjs';
@@ -54,6 +54,10 @@ app.get('/api/health', (_req, res) => {
 });
 
 app.get('/api/docs', (req, res) => res.json(apiDocs(publicBaseUrl(req))));
+
+// Contexte de session (utilisateur + rôle relu en base) pour toute l'API :
+// indispensable avant les routeurs admin et client qui vérifient req.ctx.
+app.use('/api', attachContext);
 
 app.use('/api/auth', authRouter);
 app.use('/api/shop', shopRouter);
