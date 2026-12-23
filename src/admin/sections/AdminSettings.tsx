@@ -93,14 +93,9 @@ export default function AdminSettings() {
     setTokenBusy(true);
     try {
       const res: any = await mut('POST', '/admin/settings/owner-setup-token', { confirm: true });
-      const token = res?.token || res?.setupToken || res?.value || null;
-      setSetupToken(token);
-      if (token) {
-        toast.push('Jeton de configuration généré.', 'ok');
-        load();
-      } else {
-        toast.push('Jeton généré (non renvoyé par le serveur).', 'warn');
-      }
+      setSetupToken(res?.note || 'Jeton de configuration réarmé : le jeton OWNER_SETUP_TOKEN des variables d’environnement peut être réutilisé une fois sur la page /owner-setup.');
+      toast.push('Jeton de configuration réarmé.', 'ok');
+      load();
     } catch (err) {
       toast.push(errorMessage(err), 'err');
     } finally {
@@ -244,24 +239,14 @@ export default function AdminSettings() {
         {canSensitive ? (
           <>
             <button className="btn" disabled={tokenBusy} onClick={generateSetup} style={{ alignSelf: 'flex-start' }}>
-              {tokenBusy ? 'Génération…' : 'Générer un jeton de configuration Owner'}
+              {tokenBusy ? 'Réarmement…' : 'Réarmer la configuration Owner'}
             </button>
             {setupToken && (
               <div className="stack" style={{ gap: 6 }}>
-                <div className="banner warn small">Copiez ce jeton maintenant : il ne sera plus jamais affiché.</div>
-                <div className="row wrap" style={{ gap: 8 }}>
-                  <code className="secret-box">{setupToken}</code>
-                  <button
-                    className="btn sm"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(setupToken).then(() => toast.push('Jeton copié.', 'ok')).catch(() => toast.push('Copie impossible.', 'err'));
-                    }}
-                  >
-                    Copier
-                  </button>
-                </div>
+                <div className="banner warn small">{setupToken}</div>
                 <span className="small muted">
-                  Utilisation : <code>{setupUrl}?token=…</code> (ou coller le jeton dans le champ prévu).
+                  Le secret lui-même n’est jamais renvoyé par le serveur : il reste dans la variable d’environnement <code>OWNER_SETUP_TOKEN</code>. Page de
+                  configuration : <code>{setupUrl}</code> (jeton à coller dans le champ prévu).
                 </span>
               </div>
             )}
