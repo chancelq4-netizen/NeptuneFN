@@ -46,7 +46,13 @@ export function apiDocs(baseUrl) {
         title: 'Activer une licence sur une machine',
         description: 'Réserve un emplacement d’activation pour la machine fournie. Idempotent pour la même machine.',
         body: { license_key: 'NEPTUNE-FN-XXXX-XXXX-XXXX', machine_id: 'machine-fingerprint' },
-        response: { valid: true, status: 'active', activation: { machine_id: 'machine-fingerprint', activations: 1, max_activations: 1 } },
+        response: {
+          valid: true,
+          status: 'active',
+          activated: true,
+          already_activated: false,
+          activation: { machine_id: 'machine-fingerprint', activations: 1, max_activations: 1 },
+        },
       },
       {
         method: 'POST',

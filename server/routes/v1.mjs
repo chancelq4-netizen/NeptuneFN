@@ -217,6 +217,7 @@ router.post('/licenses/activate', async (req, res) => {
   return res.json({
     valid: true,
     status: 'active',
+    activated: true,
     already_activated: Boolean(result.already),
     activation: {
       machine_id: String(machineId),
