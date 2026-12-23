@@ -14,7 +14,7 @@ const router = express.Router();
 // Mode maintenance : la boutique est fermée publiquement, seuls le personnel
 // autorisé (maintenance.view) peut encore parcourir les produits.
 router.use(
-  asyncRoute(async (req, _res, next) => {
+  asyncRoute(async (req, res, next) => {
     const maintenance = (await getSetting('maintenance', { enabled: false })) || {};
     if (!maintenance.enabled) return next();
     if (can(req.ctx?.role, 'maintenance.view')) return next();
