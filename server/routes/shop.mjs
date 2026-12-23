@@ -7,7 +7,6 @@ import { issueLicenseForOrder, getCategories } from '../install.mjs';
 import { notifyUser } from '../notify.mjs';
 import { audit, auditIp } from '../audit.mjs';
 import { requireAuth, publicBaseUrl } from '../auth.mjs';
-import { can } from '../rbac.mjs';
 
 const router = express.Router();
 
