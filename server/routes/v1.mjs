@@ -269,9 +269,20 @@ router.get('/licenses/status', async (req, res) => {
   const product = await productInfo(license.product_id);
   const status = derivedStatus(license);
   const activations = await all('SELECT machine_id, activated_at FROM activations WHERE license_id = ? AND active = 1', [license.id]);
+  const machineQuery = req.query.machine_id ? String(req.query.machine_id).slice(0, 200) : null;
+  let machine = null;
+  if (machineQuery) {
+    const row = await get('SELECT machine_id, activated_at, active FROM activations WHERE license_id = ? AND machine_id = ? ORDER BY activated_at DESC LIMIT 1', [license.id, machineQuery]);
+    machine = {
+      machine_id: machineQuery,
+      activated: Boolean(row && row.active),
+      activated_at: row?.activated_at || null,
+    };
+  }
   return res.json({
     valid: status === 'active',
     status,
+    ...(machine ? { machine } : {}),
     license: {
       code: license.code,
       product_id: license.product_id,
