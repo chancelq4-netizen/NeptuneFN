@@ -279,7 +279,7 @@ export default function AdminOrders() {
       {refundTarget && (
         <ConfirmDialog
           title={`Rembourser ${refundTarget.ref} ?`}
-          message="Le remboursement est effectué via Stripe si la commande est liée à un paiement réel ; toutes les licences associées sont révoquées immédiatement. Action irréversible et journalisée."
+          body="Le remboursement est effectué via Stripe si la commande est liée à un paiement réel ; toutes les licences associées sont révoquées immédiatement. Action irréversible et journalisée."
           confirmLabel="Rembourser et révoquer"
           danger
           onCancel={() => setRefundTarget(null)}
@@ -290,7 +290,7 @@ export default function AdminOrders() {
       {deleteTarget && (
         <ConfirmDialog
           title={`Supprimer la commande ${deleteTarget.ref} ?`}
-          message="La commande est retirée de l’historique. Les licences déjà émises restent gérées dans la rubrique Licenses. Action journalisée."
+          body="La commande est retirée de l’historique. Les licences déjà émises restent gérées dans la rubrique Licenses. Action journalisée."
           confirmLabel="Supprimer"
           danger
           onCancel={() => setDeleteTarget(null)}

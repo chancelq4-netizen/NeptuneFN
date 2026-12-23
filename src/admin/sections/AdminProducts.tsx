@@ -438,7 +438,7 @@ export default function AdminProducts() {
       {deleting && (
         <ConfirmDialog
           title={`Supprimer « ${deleting.name} » ?`}
-          message="Le produit et ses licences ne seront plus accessibles. Les commandes existantes sont conservées. Action journalisée et irréversible."
+          body="Le produit et ses licences ne seront plus accessibles. Les commandes existantes sont conservées. Action journalisée et irréversible."
           confirmLabel="Supprimer définitivement"
           danger
           onCancel={() => setDeleting(null)}
