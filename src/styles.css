@@ -1063,3 +1063,17 @@ tbody tr:hover {
     padding: 24px 16px 60px;
   }
 }
+
+/* ---------- Charts, logs & divers admin ---------- */
+.bar-track { width: 100%; height: 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+.bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #38bdf8, #818cf8); }
+
+.bars-row { display: flex; align-items: flex-end; gap: 10px; overflow-x: auto; padding: 8px 2px 4px; }
+.bars-col { flex: 1 0 52px; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.bars-bar { width: 100%; max-width: 42px; border-radius: 6px 6px 0 0; background: linear-gradient(180deg, #818cf8, #38bdf8); }
+
+.json-box { margin: 0; padding: 10px; border-radius: 8px; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.08); font-size: 12px; line-height: 1.45; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+.secret-box { display: inline-block; padding: 8px 12px; border-radius: 8px; background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(255, 255, 255, 0.14); font-size: 13px; word-break: break-all; }
+tr.clickable { cursor: pointer; }
+tr.clickable:hover { background: rgba(255, 255, 255, 0.04); }
+.select.sm, select.sm { padding: 4px 8px; font-size: 12px; height: auto; }
