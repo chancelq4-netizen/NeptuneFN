@@ -11,13 +11,12 @@ import { can } from '../rbac.mjs';
 
 const router = express.Router();
 
-// Mode maintenance : la boutique est fermée publiquement, seuls le personnel
-// autorisé (maintenance.view) peut encore parcourir les produits.
+// Mode maintenance : la boutique publique est fermée (503) pour tout le monde.
+// Le panneau d'administration passe par /api/admin et reste accessible.
 router.use(
   asyncRoute(async (req, res, next) => {
     const maintenance = (await getSetting('maintenance', { enabled: false })) || {};
     if (!maintenance.enabled) return next();
-    if (can(req.ctx?.role, 'maintenance.view')) return next();
     return res.status(503).json({
       ok: false,
       error: { code: 'maintenance', message: maintenance.message || 'La boutique est momentanément en maintenance.' },

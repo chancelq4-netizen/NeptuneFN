@@ -209,9 +209,8 @@ router.post(
 router.get(
   '/tickets/:id',
   asyncRoute(async (req, res) => {
-    // Les notes internes ne sont visibles que par le staff : filtre appliqué dès la lecture.
-    const isStaff = can(req.ctx.role, 'tickets.internal');
-    const bundle = await loadTicketBundle(req.params.id, { includeInternal: isStaff });
+    // Espace client : les notes internes du staff ne sont JAMAIS exposées ici.
+    const bundle = await loadTicketBundle(req.params.id, { includeInternal: false });
     if (!bundle) return fail(res, 404, 'not_found', 'Ticket introuvable.');
     if (!(await ticketVisibleTo(bundle.ticket, req.ctx))) return fail(res, 403, 'forbidden', 'Accès refusé.');
     return ok(res, {

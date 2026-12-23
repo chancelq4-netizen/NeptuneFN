@@ -922,17 +922,17 @@ router.post(
     if (!requireConfirm(req, res)) return;
     const { prefix, secret } = apiKeySecret();
     const installKey = await get("SELECT id, prefix FROM api_keys WHERE status = 'active' ORDER BY created_at ASC LIMIT 1");
-    const secretKey = await installSecret();
-    const cipher = encryptSecret(secret, secretKey);
     const row = {
       id: uid('key'),
       label: String(req.body?.label || 'Clé API').slice(0, 80),
       prefix,
       key_hash: sha256(secret),
-      key_cipher: cipher.data,
-      key_iv: cipher.iv,
-      key_tag: cipher.tag,
-      revealed: 0,
+      // Le secret est affiché à cet instant uniquement : on ne conserve ni
+      // le secret chiffré ni la possibilité de le ré-afficher ensuite.
+      key_cipher: null,
+      key_iv: null,
+      key_tag: null,
+      revealed: 1,
       status: 'active',
       created_at: nowIso(),
       created_by: req.ctx.user.id,
@@ -1001,17 +1001,16 @@ router.post(
     const graceMinutes = Math.max(0, Math.min(7 * 24 * 60, Number(req.body?.graceMinutes ?? 60)));
     const expiresAt = graceMinutes > 0 ? new Date(Date.now() + graceMinutes * 60_000).toISOString() : nowIso();
     const { prefix, secret } = apiKeySecret();
-    const secretKey = await installSecret();
-    const cipher = encryptSecret(secret, secretKey);
     const row = {
       id: uid('key'),
       label: old.label,
       prefix,
       key_hash: sha256(secret),
-      key_cipher: cipher.data,
-      key_iv: cipher.iv,
-      key_tag: cipher.tag,
-      revealed: 0,
+      // Affiche une seule fois lors de la rotation : jamais relisible ensuite.
+      key_cipher: null,
+      key_iv: null,
+      key_tag: null,
+      revealed: 1,
       status: 'active',
       created_at: nowIso(),
       created_by: req.ctx.user.id,
