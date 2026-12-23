@@ -83,9 +83,9 @@ test('santé, configuration publique et protection du setup Owner', async () => 
 
   const config = await api('/api/auth/config');
   assert.equal(config.status, 200);
-  assert.equal(config.json.data.ownerSetupAvailable, true);
-  assert.equal(config.json.data.discord.enabled, false);
-  assert.equal(config.json.data.stripe.enabled, false);
+  assert.equal(config.json.ownerSetupAvailable, true);
+  assert.equal(config.json.discord.enabled, false);
+  assert.equal(config.json.stripe.enabled, false);
 
   const wrong = await api('/api/auth/owner-setup', { method: 'POST', body: { token: 'mauvais-jeton' } });
   assert.equal(wrong.status, 403);
@@ -110,22 +110,22 @@ test('activation Owner : session + permissions serveur complètes, jeton non rej
 
   const me = await api('/api/admin/me');
   assert.equal(me.status, 200);
-  assert.equal(me.json.data.role, 'owner');
-  assert.ok(me.json.data.permissions.includes('api.manage'));
-  assert.ok(me.json.data.permissions.includes('settings.manage'));
+  assert.equal(me.json.role, 'owner');
+  assert.ok(me.json.permissions.includes('api.manage'));
+  assert.ok(me.json.permissions.includes('settings.manage'));
 });
 
 test('gestion du staff : ajout par identifiant Discord, protection contre l’auto-modification et dernier OWNER', async () => {
   const me = await api('/api/admin/me');
-  const ownerId = me.json.data.user.id;
+  const ownerId = me.json.user.id;
 
   const add = await api('/api/admin/team', { method: 'POST', body: { discordId: '123456789012345678', role: 'co-owner' } });
   assert.ok([200, 201].includes(add.status), `ajout staff: ${add.status} ${JSON.stringify(add.json)}`);
 
   const team = await api('/api/admin/team');
   assert.equal(team.status, 200);
-  const owner = team.json.data.team.find((m) => m.userId === ownerId);
-  const coOwner = team.json.data.team.find((m) => m.discordId === '123456789012345678');
+  const owner = team.json.team.find((m) => m.userId === ownerId);
+  const coOwner = team.json.team.find((m) => m.discordId === '123456789012345678');
   assert.ok(owner && coOwner);
   assert.equal(owner.role, 'owner');
   assert.equal(coOwner.role, 'co-owner');
@@ -154,7 +154,7 @@ test('gestion du staff : ajout par identifiant Discord, protection contre l’au
 
 test('produit Fortnite, achat (paiement simulé) et licence générée dans l’espace client', async () => {
   const config = await api('/api/auth/config');
-  const categories = config.json.data.categories;
+  const categories = config.json.categories;
   assert.ok(categories.length >= 5, 'catégories Fortnite configurables attendues');
 
   const created = await api('/api/admin/products', {
@@ -171,24 +171,24 @@ test('produit Fortnite, achat (paiement simulé) et licence générée dans l’
     },
   });
   assert.ok([200, 201].includes(created.status), `création produit: ${created.status} ${JSON.stringify(created.json)}`);
-  const product = created.json.data.product;
+  const product = created.json.product;
   assert.equal(product.priceCents, 1990);
   assert.equal(product.licenseCount, 10);
 
   const shop = await api('/api/shop/products');
   assert.equal(shop.status, 200);
-  assert.ok(shop.json.data.products.some((p) => p.id === product.id));
+  assert.ok(shop.json.products.some((p) => p.id === product.id));
 
   const checkout = await api('/api/shop/checkout', { method: 'POST', body: { productId: product.id } });
   assert.equal(checkout.status, 200, JSON.stringify(checkout.json));
-  assert.equal(checkout.json.data.mode, 'simulation');
+  assert.equal(checkout.json.mode, 'simulation');
 
   const summary = await api('/api/me/summary');
   assert.equal(summary.status, 200);
-  const license = summary.json.data.licenses.find((l) => l.product_id === product.id);
+  const license = summary.json.licenses.find((l) => l.product_id === product.id);
   assert.ok(license, 'licence attendue dans l’espace client');
   assert.match(license.code, /^NEPTUNE-FN(-[A-Z0-9]{4}){3}$/);
-  assert.equal(summary.json.data.orders.some((o) => o.id === checkout.json.data.orderId), true);
+  assert.equal(summary.json.orders.some((o) => o.id === checkout.json.orderId), true);
 });
 
 test('API publique /v1 : clé secrète affichée une fois, validations, activation, révocation, anti-bruteforce', async () => {
@@ -197,21 +197,21 @@ test('API publique /v1 : clé secrète affichée une fois, validations, activati
 
   const created = await api('/api/admin/api/keys', { method: 'POST', body: { label: 'Clé test', confirm: true } });
   assert.ok([200, 201].includes(created.status), JSON.stringify(created.json));
-  const secret = created.json.data.secret;
+  const secret = created.json.secret;
   assert.ok(secret && secret.length > 20);
-  assert.equal(created.json.data.revealOnce, true);
+  assert.equal(created.json.revealOnce, true);
 
   const keysList = await api('/api/admin/api/keys');
   assert.equal(keysList.status, 200);
-  const stored = keysList.json.data.keys.find((k) => k.id === created.json.data.key.id);
+  const stored = keysList.json.keys.find((k) => k.id === created.json.key.id);
   assert.ok(stored);
   assert.equal(JSON.stringify(keysList.json.data).includes(secret), false, 'la clé en clair ne doit jamais être relisible');
 
-  const reveal = await api(`/api/admin/api/keys/${created.json.data.key.id}/reveal`, { method: 'POST', body: { confirm: true } });
+  const reveal = await api(`/api/admin/api/keys/${created.json.key.id}/reveal`, { method: 'POST', body: { confirm: true } });
   assert.equal(reveal.status, 409, 'une clé déjà révélée ne doit pas être relisible');
 
   const summary = await api('/api/me/summary');
-  const code = summary.json.data.licenses[0].code;
+  const code = summary.json.licenses[0].code;
 
   const refused = await api('/v1/licenses/validate', { method: 'POST', body: { license_key: code } });
   assert.equal(refused.status, 401, 'sans clé API la route /v1 doit refuser');
@@ -288,7 +288,7 @@ test('API publique /v1 : clé secrète affichée une fois, validations, activati
 
 test('tickets : création client avec pièce jointe, prise en charge staff, note interne, résolution et réouverture', async () => {
   const me = await api('/api/admin/me');
-  const ownerId = me.json.data.user.id;
+  const ownerId = me.json.user.id;
 
   const tinyPng =
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8AAAwAB/wH+NwAAAABJRU5ErkJggg==';
@@ -303,17 +303,17 @@ test('tickets : création client avec pièce jointe, prise en charge staff, note
     },
   });
   assert.ok([200, 201].includes(created.status), JSON.stringify(created.json));
-  const ticket = created.json.data.ticket;
+  const ticket = created.json.ticket;
   assert.equal(ticket.status, 'open');
   assert.equal(ticket.priority, 'high');
 
   const clientView = await api(`/api/tickets/${ticket.id}`);
   assert.equal(clientView.status, 200);
-  assert.equal(clientView.json.data.messages.length, 1);
-  assert.equal(clientView.json.data.attachments.length, 1);
-  assert.equal(clientView.json.data.attachments[0].filename, 'capture.png');
+  assert.equal(clientView.json.messages.length, 1);
+  assert.equal(clientView.json.attachments.length, 1);
+  assert.equal(clientView.json.attachments[0].filename, 'capture.png');
 
-  const attach = await api(`/api/attachments/${clientView.json.data.attachments[0].id}`);
+  const attach = await api(`/api/attachments/${clientView.json.attachments[0].id}`);
   assert.equal(attach.status, 200);
 
   const claimed = await api(`/api/admin/tickets/${ticket.id}/claim`, { method: 'POST', body: {} });
@@ -333,17 +333,17 @@ test('tickets : création client avec pièce jointe, prise en charge staff, note
 
   const staffView = await api(`/api/admin/tickets/${ticket.id}`);
   assert.equal(staffView.status, 200);
-  assert.equal(staffView.json.data.messages.some((m) => m.kind === 'internal_note'), true);
+  assert.equal(staffView.json.messages.some((m) => m.kind === 'internal_note'), true);
 
   const clientView2 = await api(`/api/tickets/${ticket.id}`);
-  assert.equal(clientView2.json.data.messages.some((m) => m.kind === 'internal_note'), false, 'les notes internes doivent rester invisibles du client');
+  assert.equal(clientView2.json.messages.some((m) => m.kind === 'internal_note'), false, 'les notes internes doivent rester invisibles du client');
 
   const assigned = await api(`/api/admin/tickets/${ticket.id}`, { method: 'PATCH', body: { assignedTo: ownerId } });
   assert.equal(assigned.status, 200);
 
   const resolved = await api(`/api/admin/tickets/${ticket.id}`, { method: 'PATCH', body: { status: 'resolved' } });
   assert.equal(resolved.status, 200);
-  assert.equal(resolved.json.data.ticket?.status ?? resolved.json.data.status, 'resolved');
+  assert.equal(resolved.json.ticket?.status ?? resolved.json.status, 'resolved');
 
   const closed = await api(`/api/tickets/${ticket.id}/close`, { method: 'POST', body: {} });
   assert.equal(closed.status, 200);
@@ -352,20 +352,20 @@ test('tickets : création client avec pièce jointe, prise en charge staff, note
 
   const awaiting = await api('/api/admin/tickets?status=open');
   assert.equal(awaiting.status, 200);
-  assert.ok(awaiting.json.data.tickets.some((t) => t.id === ticket.id));
+  assert.ok(awaiting.json.tickets.some((t) => t.id === ticket.id));
 });
 
 test('journal d’administration : actions tracées avec admin, cible et ancienne/nouvelle valeur', async () => {
   const logs = await api('/api/admin/logs?limit=200');
   assert.equal(logs.status, 200);
-  const actions = logs.json.data.logs.map((l) => l.action);
+  const actions = logs.json.logs.map((l) => l.action);
   for (const expected of ['auth.owner_setup', 'product.create', 'team.add', 'api.key_create', 'ticket.reply', 'order.simulated_payment']) {
     assert.ok(
       actions.some((a) => a === expected || a.startsWith(expected.replace(/_.*$/, ''))),
       `action ${expected} attendue dans le journal (présentes: ${[...new Set(actions)].join(', ')})`,
     );
   }
-  const productLog = logs.json.data.logs.find((l) => l.action === 'product.create');
+  const productLog = logs.json.logs.find((l) => l.action === 'product.create');
   assert.ok(productLog.new_value || productLog.newValue);
 });
 
@@ -382,12 +382,12 @@ test('réglages admin, maintenance et bannissement : confirmations et effets', a
   assert.equal((await api('/api/shop/products')).status, 200);
 
   const team = await api('/api/admin/team');
-  const target = team.json.data.team.find((m) => m.discordId === '123456789012345678');
+  const target = team.json.team.find((m) => m.discordId === '123456789012345678');
   const ban = await api(`/api/admin/users/${target.userId}/ban`, { method: 'POST', body: { reason: 'Test de bannissement', confirm: true } });
   assert.equal(ban.status, 200);
   const bans = await api('/api/admin/bans');
   assert.equal(bans.status, 200);
-  assert.ok(bans.json.data.bans.some((b) => b.user_id === target.userId));
+  assert.ok(bans.json.bans.some((b) => b.user_id === target.userId));
   const unban = await api(`/api/admin/users/${target.userId}/unban`, { method: 'POST', body: { confirm: true } });
   assert.equal(unban.status, 200);
 
