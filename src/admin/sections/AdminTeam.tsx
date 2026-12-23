@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { api, del, errorMessage, patch, post, sensitive } from '../../lib/api';
+import { api, errorMessage } from '../../lib/api';
+import { mut } from '../util';
 import { fmtDate, fmtRelative, ROLE_LABEL } from '../../lib/format';
 import { Avatar, ConfirmDialog, Empty, ErrorBanner, Modal, RoleBadge, Spinner, useToast } from '../../lib/ui';
 import { useAuth } from '../../state/auth';
@@ -162,7 +163,7 @@ export default function AdminTeam() {
                             </button>
                             <button
                               className="btn sm ghost"
-                              onClick={() => act(() => post(`/admin/team/${idOf(m)}/suspend`, { suspended: !suspended }), suspended ? 'Permissions réactivées.' : 'Permissions suspendues.')}
+                              onClick={() => act(() => mut('POST', `/admin/team/${idOf(m)}/suspend`, { suspended: !suspended }), suspended ? 'Permissions réactivées.' : 'Permissions suspendues.')}
                             >
                               {suspended ? 'Réactiver' : 'Suspendre'}
                             </button>
@@ -214,10 +215,10 @@ export default function AdminTeam() {
         <ConfirmDialog
           title="Retirer du staff"
           danger
-          message={`Confirmez-vous le retrait de ${confirmRemove.displayName || confirmRemove.display_name || confirmRemove.username} ?`}
+          body={`Confirmez-vous le retrait de ${confirmRemove.displayName || confirmRemove.display_name || confirmRemove.username} ?`}
           onCancel={() => setConfirmRemove(null)}
           onConfirm={async () => {
-            await act(() => sensitive('DELETE', `/admin/team/${idOf(confirmRemove)}`, undefined, 'team.remove'), 'Membre retiré du staff.');
+            await act(() => mut('DELETE', `/admin/team/${idOf(confirmRemove)}`), 'Membre retiré du staff.');
             setConfirmRemove(null);
           }}
         />
@@ -239,7 +240,7 @@ function AddMemberModal({ onClose, onDone }: { onClose: () => void; onDone: () =
     setBusy(true);
     setError(null);
     try {
-      await post('/admin/team', { discordId: discordId.trim(), role, notes: notes.trim() || undefined });
+      await mut('POST', '/admin/team', { discordId: discordId.trim(), role, notes: notes.trim() || undefined });
       toast.push('Membre ajouté au staff.', 'ok');
       onDone();
       onClose();
@@ -298,7 +299,7 @@ function EditRoleModal({ member, onClose, onDone }: { member: Member; onClose: (
     setBusy(true);
     setError(null);
     try {
-      await patch(`/admin/team/${id}`, { role, notes: notes.trim() || undefined });
+      await mut('PATCH', `/admin/team/${id}`, { role, notes: notes.trim() || undefined });
       toast.push('Rôle mis à jour.', 'ok');
       onDone();
       onClose();
@@ -339,6 +340,3 @@ function EditRoleModal({ member, onClose, onDone }: { member: Member; onClose: (
     </Modal>
   );
 }
-
-// évite un import inutilisé si del() n'est pas employé directement
-void del;

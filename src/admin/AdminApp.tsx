@@ -42,7 +42,7 @@ const NAV: NavItem[] = [
 export default function AdminApp() {
   const { me, loading, can, logout } = useAuth();
 
-  if (loading) return <Spinner full />;
+  if (loading) return <Spinner label="Vérification de l’accès…" />;
 
   if (!me?.user) {
     return (
