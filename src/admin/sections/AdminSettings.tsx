@@ -108,7 +108,7 @@ export default function AdminSettings() {
 
   const integ = bundle.integrations || {};
   const owner = bundle.owner || {};
-  const setupUrl = `${window.location.origin}/owner-setup`;
+  const setupUrl = `${window.location.origin}/login`;
 
   const Status = ({ ok, label, detail }: { ok?: boolean; label: string; detail?: string }) => (
     <div className="card row between wrap" style={{ gap: 8 }}>
