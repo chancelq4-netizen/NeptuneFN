@@ -7,8 +7,23 @@ import { issueLicenseForOrder, getCategories } from '../install.mjs';
 import { notifyUser } from '../notify.mjs';
 import { audit, auditIp } from '../audit.mjs';
 import { requireAuth, publicBaseUrl } from '../auth.mjs';
+import { can } from '../rbac.mjs';
 
 const router = express.Router();
+
+// Mode maintenance : la boutique est fermée publiquement, seuls le personnel
+// autorisé (maintenance.view) peut encore parcourir les produits.
+router.use(
+  asyncRoute(async (req, _res, next) => {
+    const maintenance = (await getSetting('maintenance', { enabled: false })) || {};
+    if (!maintenance.enabled) return next();
+    if (can(req.ctx?.role, 'maintenance.view')) return next();
+    return res.status(503).json({
+      ok: false,
+      error: { code: 'maintenance', message: maintenance.message || 'La boutique est momentanément en maintenance.' },
+    });
+  }),
+);
 
 function publicProduct(row) {
   return {

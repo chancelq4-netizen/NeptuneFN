@@ -51,15 +51,8 @@ async function uniqueSlug(base, excludeId = null) {
 }
 
 // ==================== PRODUITS ====================
-router.get(
-  '/products',
-  requirePermission('products.view'),
-  asyncRoute(async (_req, res) => {
-    const rows = await all('SELECT * FROM products ORDER BY featured DESC, created_at DESC');
-    const categories = await getCategories();
-    const catLabel = Object.fromEntries(categories.map((c) => [c.id, c.label]));
-    ok(res, {
-      products: rows.map((p) => ({
+function mapProduct(p, catLabel = {}) {
+  return {
         id: p.id,
         slug: p.slug,
         name: p.name,
@@ -86,9 +79,22 @@ router.get(
         badge: p.badge || '',
         createdAt: p.created_at,
         updatedAt: p.updated_at,
-      })),
-      categories,
-    });
+  };
+}
+
+async function categoryLabels() {
+  const categories = await getCategories();
+  return Object.fromEntries(categories.map((c) => [c.id, c.label]));
+}
+
+router.get(
+  '/products',
+  requirePermission('products.view'),
+  asyncRoute(async (_req, res) => {
+    const rows = await all('SELECT * FROM products ORDER BY featured DESC, created_at DESC');
+    const categories = await getCategories();
+    const catLabel = Object.fromEntries(categories.map((c) => [c.id, c.label]));
+    ok(res, { products: rows.map((p) => mapProduct(p, catLabel)), categories });
   }),
 );
 
@@ -170,7 +176,7 @@ router.post(
       newValue: { name: row.name, price_cents: row.price_cents, category: row.category },
       ip: clientIp(req),
     });
-    ok(res, { product: row }, 201);
+    ok(res, { product: mapProduct(row, await categoryLabels()) }, 201);
   }),
 );
 
@@ -202,7 +208,7 @@ router.patch(
       newValue: jsonSafe(Object.fromEntries(keys.map((k) => [k, fields[k]]))),
       ip: clientIp(req),
     });
-    ok(res, { product: updated });
+    ok(res, { product: mapProduct(updated, await categoryLabels()) });
   }),
 );
 

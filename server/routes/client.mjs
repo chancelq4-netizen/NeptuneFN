@@ -99,7 +99,7 @@ async function ticketVisibleTo(ticket, ctx) {
   return can(ctx.role, 'tickets.view');
 }
 
-async function loadTicketBundle(ticketId) {
+async function loadTicketBundle(ticketId, { includeInternal = true } = {}) {
   const ticket = await get(
     `SELECT t.*, u.display_name, u.username, u.avatar, u.discord_id, u.email,
             p.name AS product_name, s.display_name AS assignee_name
@@ -111,13 +111,17 @@ async function loadTicketBundle(ticketId) {
     [ticketId],
   );
   if (!ticket) return null;
-  const messages = await all(
+  const allMessages = await all(
     `SELECT m.*, u.display_name, u.username, u.avatar
      FROM ticket_messages m LEFT JOIN users u ON u.id = m.author_id
      WHERE m.ticket_id = ? ORDER BY m.created_at ASC`,
     [ticketId],
   );
-  const attachments = await all('SELECT id, ticket_id, message_id, filename, mime, size, created_at FROM ticket_attachments WHERE ticket_id = ?', [ticketId]);
+  const internalIds = new Set(allMessages.filter((m) => m.kind === 'internal_note').map((m) => m.id));
+  const messages = includeInternal ? allMessages : allMessages.filter((m) => m.kind !== 'internal_note');
+  const allAttachments = await all('SELECT id, ticket_id, message_id, filename, mime, size, created_at FROM ticket_attachments WHERE ticket_id = ?', [ticketId]);
+  // Pièces jointes liées à une note interne : jamais exposées au client.
+  const attachments = includeInternal ? allAttachments : allAttachments.filter((a) => !internalIds.has(a.message_id));
   return { ticket, messages, attachments };
 }
 
@@ -205,14 +209,14 @@ router.post(
 router.get(
   '/tickets/:id',
   asyncRoute(async (req, res) => {
-    const bundle = await loadTicketBundle(req.params.id);
+    // Les notes internes ne sont visibles que par le staff : filtre appliqué dès la lecture.
+    const isStaff = can(req.ctx.role, 'tickets.internal');
+    const bundle = await loadTicketBundle(req.params.id, { includeInternal: isStaff });
     if (!bundle) return fail(res, 404, 'not_found', 'Ticket introuvable.');
     if (!(await ticketVisibleTo(bundle.ticket, req.ctx))) return fail(res, 403, 'forbidden', 'Accès refusé.');
-    // Les notes internes ne sont visibles que par le staff.
-    const isStaff = can(req.ctx.role, 'tickets.internal');
     return ok(res, {
       ...bundle,
-      messages: bundle.messages.filter((m) => m.kind !== 'internal_note' || isStaff),
+      messages: bundle.messages,
       categories: TICKET_CATEGORY_LABELS,
       statuses: TICKET_STATUS_LABELS,
       priorities: TICKET_PRIORITIES,

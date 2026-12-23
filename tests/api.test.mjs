@@ -205,7 +205,7 @@ test('API publique /v1 : clé secrète affichée une fois, validations, activati
   assert.equal(keysList.status, 200);
   const stored = keysList.json.keys.find((k) => k.id === created.json.key.id);
   assert.ok(stored);
-  assert.equal(JSON.stringify(keysList.json.data).includes(secret), false, 'la clé en clair ne doit jamais être relisible');
+  assert.equal(JSON.stringify(keysList.json).includes(secret), false, 'la clé en clair ne doit jamais être relisible');
 
   const reveal = await api(`/api/admin/api/keys/${created.json.key.id}/reveal`, { method: 'POST', body: { confirm: true } });
   assert.equal(reveal.status, 409, 'une clé déjà révélée ne doit pas être relisible');
