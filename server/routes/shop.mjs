@@ -3,7 +3,7 @@ import { all, get, insert, run, getSetting } from '../db.mjs';
 import { env, stripeEnabled, simulatedPaymentsEnabled, stripeFlags } from '../env.mjs';
 import { asyncRoute, bad, fail, ok } from '../http.mjs';
 import { nowIso, uid } from '../util.mjs';
-import { issueLicenseForOrder, getCategories } from '../install.mjs';
+import { issueLicenseForOrder, getCategories, syncProductStock } from '../install.mjs';
 import { notifyUser } from '../notify.mjs';
 import { audit, auditIp } from '../audit.mjs';
 import { requireAuth, publicBaseUrl } from '../auth.mjs';
@@ -137,7 +137,7 @@ router.post(
     // Mode simulation explicite : aucune clé Stripe côté serveur.
     await run("UPDATE orders SET status = 'paid', paid_at = ? WHERE id = ?", [nowIso(), order.id]);
     const license = await issueLicenseForOrder({ order, product });
-    await run('UPDATE products SET license_count = license_count - 1 WHERE id = ? AND license_count > 0', [product.id]);
+    await syncProductStock(product.id);
     await notifyUser(order.user_id, {
       kind: 'license',
       title: `Commande ${order.ref} validée (simulation)`,
