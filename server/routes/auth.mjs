@@ -12,10 +12,12 @@ import {
   publicBaseUrl,
   tryOwnerSetup,
   verifyStateCookie,
+  verifyAdminLogin,
+  setAdminPassword,
 } from '../auth.mjs';
 import { permissionsForRole, ROLE_LABELS } from '../rbac.mjs';
 import { asyncRoute, fail, ok } from '../http.mjs';
-import { nowIso, uid } from '../util.mjs';
+import { nowIso, uid, rateLimit } from '../util.mjs';
 import { audit } from '../audit.mjs';
 import { getCategories } from '../install.mjs';
 import { getSetting } from '../db.mjs';
@@ -111,11 +113,58 @@ router.get(
 );
 
 router.post(
+  '/admin-login',
+  asyncRoute(async (req, res) => {
+    const ip = req.headers['x-forwarded-for']?.toString().split(',')[0] || req.socket?.remoteAddress || 'local';
+    const lim = rateLimit(`admin-login:${ip}`, { limit: 10, windowMs: 60_000 });
+    if (!lim.allowed) return fail(res, 429, 'rate_limited', 'Trop de tentatives de connexion. Réessayez dans une minute.');
+    const result = await verifyAdminLogin(req.body?.email, String(req.body?.password || ''));
+    if (!result.ok) return fail(res, 401, 'invalid_credentials', result.reason);
+    const user = result.user;
+    await run('UPDATE users SET last_login_at = ? WHERE id = ?', [nowIso(), user.id]);
+    await createSession(req, res, user.id);
+    await audit({ user, staff: result.staff }, { action: 'auth.login_password', targetType: 'user', targetId: user.id, targetLabel: user.email || user.display_name });
+    ok(res, { user: publicUser({ user }), role: result.staff.role });
+  }),
+);
+
+router.post(
+  '/password',
+  asyncRoute(async (req, res) => {
+    if (!req.ctx?.user) return fail(res, 401, 'unauthorized', 'Connexion requise.');
+    if (!req.ctx.role || !['owner', 'co-owner'].includes(req.ctx.role)) return fail(res, 403, 'forbidden', 'Permission insuffisante.');
+    const current = String(req.body?.currentPassword || '');
+    const next = String(req.body?.newPassword || '');
+    const existing = await get('SELECT * FROM admin_credentials WHERE user_id = ?', [req.ctx.user.id]);
+    if (existing) {
+      if (!verifyPassword(current, existing.password_hash, existing.password_salt)) return fail(res, 400, 'invalid_password', 'Mot de passe actuel incorrect.');
+    } else if (String(req.body?.setupToken || '') !== String(env.ownerSetupToken || '') || !env.ownerSetupToken) {
+      return fail(res, 400, 'setup_required', 'Jeton d’installation requis pour définir le premier mot de passe.');
+    }
+    try {
+      await setAdminPassword(req.ctx.user, next);
+    } catch (err) {
+      return fail(res, 400, 'weak_password', err.message);
+    }
+    await audit(req.ctx, { action: 'auth.password_changed', targetType: 'user', targetId: req.ctx.user.id, targetLabel: req.ctx.user.email, ip: req.socket?.remoteAddress || null });
+    ok(res, {});
+  }),
+);
+
+router.post(
   '/owner-setup',
   asyncRoute(async (req, res) => {
     const result = await tryOwnerSetup(String(req.body?.token || ''));
     if (!result.ok) return fail(res, 403, 'owner_setup_rejected', result.reason);
     const user = result.user;
+    const password = String(req.body?.password || '');
+    if (password) {
+      try {
+        await setAdminPassword(user, password);
+      } catch (err) {
+        return fail(res, 400, 'weak_password', err.message);
+      }
+    }
     await run('UPDATE users SET last_login_at = ? WHERE id = ?', [nowIso(), user.id]);
     await createSession(req, res, user.id);
     const staff = await get('SELECT * FROM staff WHERE user_id = ?', [user.id]);

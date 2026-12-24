@@ -146,6 +146,12 @@ export async function runInstall({ silent = false } = {}) {
     await insert('users', owner);
     created.owner = true;
   }
+  // 3bis. Mot de passe admin initial si OWNER_PASSWORD est fourni dans Settings.
+  if (env.ownerPassword) {
+    const cred = await get('SELECT user_id FROM admin_credentials WHERE user_id = ?', [owner.id]);
+    const ownerPwd = (await import('./auth.mjs')).setAdminPassword;
+    if (!cred) await ownerPwd(owner, env.ownerPassword).catch(() => {});
+  }
   const ownerStaff = await get('SELECT user_id FROM staff WHERE user_id = ?', [owner.id]);
   if (!ownerStaff) {
     await insert('staff', {

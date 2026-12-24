@@ -1,6 +1,6 @@
-import { get, getSetting, setSetting } from './db.mjs';
+import { get, insert, run, getSetting, setSetting } from './db.mjs';
 import { env, discordEnabled } from './env.mjs';
-import { sha256, randomToken, safeEqual } from './util.mjs';
+import { sha256, randomToken, safeEqual, hashPassword, verifyPassword } from './util.mjs';
 import { can } from './rbac.mjs';
 
 const SESSION_COOKIE = 'nf_session';
@@ -177,6 +177,40 @@ export async function discordExchangeCode(req, code) {
 export function verifyStateCookie(req, state) {
   const cookies = parseCookies(req);
   return Boolean(state && cookies[STATE_COOKIE] && safeEqual(cookies[STATE_COOKIE], state));
+}
+
+/** Identifiants de connexion du panel admin (email + mot de passe haché scrypt). */
+export async function setAdminPassword(user, password) {
+  if (String(password || '').length < 8) throw new Error('Mot de passe trop court (8 caractères minimum).');
+  const { hash, salt } = hashPassword(password);
+  const now = new Date().toISOString();
+  const existing = await get('SELECT user_id FROM admin_credentials WHERE user_id = ?', [user.id]);
+  if (existing) {
+    await run('UPDATE admin_credentials SET email = ?, password_hash = ?, password_salt = ?, updated_at = ? WHERE user_id = ?', [String(user.email || '').toLowerCase(), hash, salt, now, user.id]);
+  } else {
+    await insert('admin_credentials', {
+      user_id: user.id,
+      email: String(user.email || '').toLowerCase(),
+      password_hash: hash,
+      password_salt: salt,
+      created_at: now,
+      updated_at: now,
+    });
+  }
+}
+
+export async function verifyAdminLogin(email, password) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail || !password) return { ok: false, reason: 'Identifiants requis.' };
+  const cred = await get('SELECT * FROM admin_credentials WHERE LOWER(email) = ?', [cleanEmail]);
+  if (!cred) return { ok: false, reason: 'Identifiants invalides.' };
+  if (!verifyPassword(password, cred.password_hash, cred.password_salt)) return { ok: false, reason: 'Identifiants invalides.' };
+  const user = await get('SELECT * FROM users WHERE id = ?', [cred.user_id]);
+  if (!user) return { ok: false, reason: 'Compte introuvable.' };
+  if (user.banned) return { ok: false, reason: 'Compte banni.' };
+  const staff = await get('SELECT * FROM staff WHERE user_id = ?', [user.id]);
+  if (!staff) return { ok: false, reason: 'Ce compte n’a pas accès au panel administrateur.' };
+  return { ok: true, user, staff };
 }
 
 /** Activation du compte OWNER sans Discord (premier accès) via OWNER_SETUP_TOKEN. */
