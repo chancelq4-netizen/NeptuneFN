@@ -24,7 +24,8 @@ export const env = {
 
   publicUrl: (process.env.PUBLIC_APP_URL || '').replace(/\/$/, ''),
   appSecret: process.env.APP_SECRET || '',
-  allowSimulatedPayments: bool(process.env.ALLOW_SIMULATED_PAYMENTS, true),
+  // Sécurité : jamais de livraison de code sans paiement réel sauf activation explicite (tests/dev).
+  allowSimulatedPayments: bool(process.env.ALLOW_SIMULATED_PAYMENTS, false),
 };
 
 export const stripeEnabled = () => Boolean(env.stripeSecretKey);
