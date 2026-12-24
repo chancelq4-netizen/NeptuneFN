@@ -33,8 +33,9 @@ function publicProduct(row) {
     category: row.category,
     priceCents: Number(row.price_cents || 0),
     currency: row.currency || 'EUR',
-    imageUrl: row.image_url,
-    gallery: row.gallery ? JSON.parse(row.gallery) : [],
+    imageUrl: row.image_url || (row.photos && row.photos[0]?.url) || null,
+    gallery: [...(row.gallery ? JSON.parse(row.gallery) : []), ...((row.photos || []).map((p) => p.url))].filter(Boolean),
+    photos: row.photos || [],
     videoUrl: row.video_url,
     model3dUrl: row.model3d_url,
     version: row.version,
@@ -54,7 +55,10 @@ router.get(
   '/products',
   asyncRoute(async (req, res) => {
     const rows = await all('SELECT * FROM products WHERE active = 1 ORDER BY featured DESC, created_at DESC');
-    ok(res, { products: rows.map(publicProduct), categories: await getCategories() });
+    const photos = await all('SELECT id, product_id, filename, data_url, position FROM product_photos ORDER BY position ASC, created_at ASC');
+    const byProduct = {};
+    for (const ph of photos) (byProduct[ph.product_id] ||= []).push({ id: ph.id, filename: ph.filename, url: ph.data_url });
+    ok(res, { products: rows.map((r) => publicProduct({ ...r, photos: byProduct[r.id] || [] })), categories: await getCategories() });
   }),
 );
 
@@ -63,7 +67,8 @@ router.get(
   asyncRoute(async (req, res) => {
     const row = await get('SELECT * FROM products WHERE slug = ? AND active = 1', [req.params.slug]);
     if (!row) return fail(res, 404, 'not_found', 'Produit introuvable.');
-    ok(res, { product: publicProduct(row), categories: await getCategories() });
+    const photos = await all('SELECT id, product_id, filename, data_url, position FROM product_photos WHERE product_id = ? ORDER BY position ASC, created_at ASC', [row.id]);
+    ok(res, { product: publicProduct({ ...row, photos: photos.map((ph) => ({ id: ph.id, filename: ph.filename, url: ph.data_url })) }), categories: await getCategories() });
   }),
 );
 
@@ -203,7 +208,7 @@ export async function stripeWebhookHandler(req, res) {
     ]);
     const product = await get('SELECT * FROM products WHERE id = ?', [order.product_id]);
     const license = await issueLicenseForOrder({ order, product });
-    if (product) await run('UPDATE products SET license_count = license_count - 1 WHERE id = ? AND license_count > 0', [product.id]);
+    if (product) await syncProductStock(product.id);
     await notifyUser(order.user_id, {
       kind: 'license',
       title: `Paiement confirmé — commande ${order.ref}`,
