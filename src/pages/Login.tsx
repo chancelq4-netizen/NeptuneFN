@@ -21,11 +21,31 @@ export default function Login() {
   const next = params.get('next') || '/account';
   const errorCode = params.get('error');
   const [token, setToken] = useState('');
+  const [setupPassword, setSetupPassword] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(errorCode ? ERROR_TEXT[errorCode] || 'Connexion impossible.' : null);
 
   const discordReady = Boolean(config?.discord?.enabled);
   const setupAvailable = Boolean(config?.ownerSetupAvailable);
+
+  const adminLoginSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!email.trim() || !password) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await post('/auth/admin-login', { email: email.trim(), password });
+      await refresh();
+      toast.push('Connexion administrateur réussie.', 'ok');
+      navigate('/admin');
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const activateOwner = async (e: FormEvent) => {
     e.preventDefault();
@@ -33,7 +53,7 @@ export default function Login() {
     setBusy(true);
     setError(null);
     try {
-      await post('/auth/owner-setup', { token: token.trim() });
+      await post('/auth/owner-setup', { token: token.trim(), password: setupPassword });
       await refresh();
       toast.push('Compte Owner activé. Bienvenue dans le panel.', 'ok');
       navigate('/admin');
@@ -72,6 +92,29 @@ export default function Login() {
           </div>
         ) : (
           <>
+            <form className="stack" style={{ gap: 10 }} onSubmit={adminLoginSubmit}>
+              <h3>Connexion administrateur</h3>
+              <p className="small muted">Accédez au panel avec votre email et mot de passe (sans Discord ni clé API).</p>
+              <input
+                className="input"
+                type="email"
+                placeholder="Email administrateur"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                autoComplete="username"
+              />
+              <input
+                className="input"
+                type="password"
+                placeholder="Mot de passe"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="current-password"
+              />
+              <button className="btn primary" type="submit" disabled={busy || !email.trim() || !password}>
+                {busy ? 'Connexion…' : 'Se connecter au panel admin'}
+              </button>
+            </form>
             {discordReady ? (
               <a className="btn primary lg discord" href={`/api/auth/discord?next=${encodeURIComponent(next)}`}>
                 Se connecter avec Discord
@@ -104,6 +147,14 @@ export default function Login() {
               value={token}
               onChange={(e) => setToken(e.target.value)}
               autoComplete="off"
+            />
+            <input
+              className="input"
+              type="password"
+              placeholder="Mot de passe administrateur (8 caractères min.)"
+              value={setupPassword}
+              onChange={(e) => setSetupPassword(e.target.value)}
+              autoComplete="new-password"
             />
             <button className="btn" type="submit" disabled={busy || !token.trim()}>
               {busy ? 'Activation…' : 'Activer le compte Owner'}

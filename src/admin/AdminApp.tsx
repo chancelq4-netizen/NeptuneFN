@@ -7,6 +7,7 @@ import AdminTeam from './sections/AdminTeam';
 import AdminTickets from './sections/AdminTickets';
 import AdminUsers from './sections/AdminUsers';
 import AdminProducts from './sections/AdminProducts';
+import AdminPacks from './sections/AdminPacks';
 import AdminOrders from './sections/AdminOrders';
 import AdminPayments from './sections/AdminPayments';
 import AdminLicenses from './sections/AdminLicenses';
@@ -25,6 +26,7 @@ const NAV: NavItem[] = [
   { to: 'users', label: 'Users', perm: 'users.view' },
   { to: 'team', label: 'Admin Team', perm: 'team.view' },
   { to: 'products', label: 'Products', perm: 'products.view' },
+  { to: 'packs', label: 'Packs', perm: 'products.view' },
   { to: 'shop', label: 'Fortnite Shop', perm: 'products.manage' },
   { to: 'orders', label: 'Orders', perm: 'orders.view' },
   { to: 'payments', label: 'Payments', perm: 'payments.view' },
@@ -49,7 +51,7 @@ export default function AdminApp() {
       <div className="shell auth-gate">
         <div className="card stack" style={{ gap: 14, maxWidth: 420 }}>
           <h1>Panel administrateur</h1>
-          <p className="muted small">Connectez-vous avec Discord pour accéder au panel NEPTUNE FN.</p>
+          <p className="muted small">Connectez-vous avec votre email et mot de passe administrateur pour accéder au panel NEPTUNE FN.</p>
           <Link to="/login?next=/admin" className="btn primary">
             Se connecter
           </Link>
@@ -119,6 +121,7 @@ export default function AdminApp() {
           <Route path="users" element={can('users.view') ? <AdminUsers /> : <Navigate to="/admin" replace />} />
           <Route path="team" element={can('team.view') ? <AdminTeam /> : <Navigate to="/admin" replace />} />
           <Route path="products" element={can('products.view') ? <AdminProducts /> : <Navigate to="/admin" replace />} />
+          <Route path="packs" element={can('products.view') ? <AdminPacks /> : <Navigate to="/admin" replace />} />
           <Route path="shop" element={can('products.manage') ? <AdminFortniteShop /> : <Navigate to="/admin" replace />} />
           <Route path="orders" element={can('orders.view') ? <AdminOrders /> : <Navigate to="/admin" replace />} />
           <Route path="payments" element={can('payments.view') ? <AdminPayments /> : <Navigate to="/admin" replace />} />
