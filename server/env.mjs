@@ -10,6 +10,7 @@ export const env = {
   dataDir: process.env.DATA_DIR || 'data',
 
   ownerEmail: (process.env.OWNER_EMAIL || 'quentin.chancel@icloud.com').toLowerCase(),
+  ownerPassword: process.env.OWNER_PASSWORD || '',
   ownerSetupToken: process.env.OWNER_SETUP_TOKEN || '',
 
   stripeSecretKey: process.env.STRIPE_SECRET_KEY || '',

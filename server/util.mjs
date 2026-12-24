@@ -18,6 +18,24 @@ export function safeEqual(a, b) {
   return crypto.timingSafeEqual(ba, bb);
 }
 
+export function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(String(password), salt, 64).toString('hex');
+  return { hash, salt };
+}
+
+export function verifyPassword(password, hash, salt) {
+  if (!hash || !salt) return false;
+  try {
+    const candidate = crypto.scryptSync(String(password), salt, 64);
+    const expected = Buffer.from(String(hash), 'hex');
+    if (candidate.length !== expected.length) return false;
+    return crypto.timingSafeEqual(candidate, expected);
+  } catch {
+    return false;
+  }
+}
+
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export function licenseCode() {

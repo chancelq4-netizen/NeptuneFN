@@ -1,6 +1,6 @@
 import { all, get, insert, run, getSetting, setSetting } from './db.mjs';
 import { env } from './env.mjs';
-import { apiKeySecret, encryptSecret, nowIso, randomToken, sha256, uid, licenseCode } from './util.mjs';
+import { apiKeySecret, encryptSecret, nowIso, randomToken, sha256, uid, licenseCode, hashPassword } from './util.mjs';
 import { audit } from './audit.mjs';
 
 export const DEFAULT_CATEGORIES = [
@@ -241,14 +241,46 @@ export async function runInstall({ silent = false } = {}) {
   return created;
 }
 
-export async function issueLicenseForOrder({ order, product, durationDaysOverride = null }) {
+export async function syncProductStock(productId) {
+  const row = await get("SELECT COUNT(*) AS n FROM code_pool WHERE product_id = ? AND status = 'available'", [productId]);
+  const count = Number(row?.n || 0);
+  await run('UPDATE products SET license_count = ?, updated_at = ? WHERE id = ?', [count, nowIso(), productId]);
+  return count;
+}
+
+/** Consomme atomiquement un code disponible du pack ; le code utilisé sort de la liste des disponibles. */
+export async function claimPoolCode({ productId, orderId = null, userId = null, usedBy = 'purchase' }) {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const candidate = await get(
+      "SELECT * FROM code_pool WHERE product_id = ? AND status = 'available' ORDER BY created_at ASC, id ASC LIMIT 1",
+      [productId],
+    );
+    if (!candidate) return null;
+    const res = await run(
+      "UPDATE code_pool SET status = 'used', order_id = ?, user_id = ?, used_by = ?, used_at = ? WHERE id = ? AND status = 'available'",
+      [orderId, userId, usedBy, nowIso(), candidate.id],
+    );
+    if (res.changes > 0) {
+      await syncProductStock(productId);
+      return candidate.code;
+    }
+  }
+  return null;
+}
+
+export async function issueLicenseForOrder({ order, product, durationDaysOverride = null, codeOverride = null }) {
   const days = durationDaysOverride ?? product?.license_duration_days ?? 30;
   const now = nowIso();
   const expires = new Date(Date.now() + Math.max(1, days) * 86400_000).toISOString();
-  let code = licenseCode();
+  let code = codeOverride;
+  if (!code && product) {
+    code = await claimPoolCode({ productId: product.id, orderId: order.id, userId: order.user_id, usedBy: order.provider === 'admin_gift' ? 'admin_gift' : 'purchase' });
+  }
+  if (!code) code = licenseCode();
   for (let i = 0; i < 5; i += 1) {
     const clash = await get('SELECT id FROM licenses WHERE code = ?', [code]);
-    if (!clash) break;
+    const poolClash = await get('SELECT id FROM code_pool WHERE code = ? AND status = ?', [code, 'available']);
+    if (!clash && !poolClash) break;
     code = licenseCode();
   }
   const license = {

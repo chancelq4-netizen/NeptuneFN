@@ -229,6 +229,36 @@ CREATE TABLE IF NOT EXISTS settings (
   updated_at TEXT,
   updated_by TEXT
 );
+CREATE TABLE IF NOT EXISTS admin_credentials (
+  user_id TEXT PRIMARY KEY,
+  email TEXT,
+  password_hash TEXT,
+  password_salt TEXT,
+  created_at TEXT,
+  updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS product_photos (
+  id TEXT PRIMARY KEY,
+  product_id TEXT,
+  filename TEXT,
+  data_url TEXT,
+  position INTEGER DEFAULT 0,
+  created_at TEXT
+);
+CREATE TABLE IF NOT EXISTS code_pool (
+  id TEXT PRIMARY KEY,
+  product_id TEXT,
+  code TEXT,
+  status TEXT DEFAULT 'available',
+  source TEXT,
+  order_id TEXT,
+  user_id TEXT,
+  used_by TEXT,
+  created_at TEXT,
+  used_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_code_pool_code ON code_pool(code);
+CREATE INDEX IF NOT EXISTS idx_code_pool_product ON code_pool(product_id, status);
 `;
 
 function toPgPlaceholders(sql) {
