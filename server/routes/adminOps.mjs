@@ -1164,14 +1164,19 @@ async function insertCodesChunked(productId, codes, source) {
   const stamp = nowIso();
   for (let i = 0; i < codes.length; i += 120) {
     const chunk = codes.slice(i, i + 120);
+    const placeholders = chunk.map(() => '?').join(',');
+    const existing = await all(`SELECT code FROM code_pool WHERE code IN (${placeholders})`, chunk);
+    const taken = new Set(existing.map((r) => r.code));
+    const fresh = chunk.filter((c) => !taken.has(c));
+    if (!fresh.length) continue;
     const values = [];
     const params = [];
-    for (const code of chunk) {
+    for (const code of fresh) {
       values.push('(?,?,?,?,?,?,?)');
       params.push(uid('cod'), productId, code, 'available', source, stamp, null);
     }
-    const res = await run(`INSERT OR IGNORE INTO code_pool (id, product_id, code, status, source, created_at, used_at) VALUES ${values.join(',')}`, params);
-    added += res.changes;
+    const res = await run(`INSERT INTO code_pool (id, product_id, code, status, source, created_at, used_at) VALUES ${values.join(',')}`, params);
+    added += Number(res?.changes ?? fresh.length);
   }
   return added;
 }
