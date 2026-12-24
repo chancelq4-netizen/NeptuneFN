@@ -8,7 +8,7 @@ import { audit } from '../audit.mjs';
 import { can } from '../rbac.mjs';
 import { normalizeAttachments } from '../attachments.mjs';
 import { derivedStatus, licenseHistory, revokeLicense, resetActivations } from '../licensing.mjs';
-import { issueLicenseForOrder, getCategories } from '../install.mjs';
+import { issueLicenseForOrder, getCategories, syncProductStock, claimPoolCode } from '../install.mjs';
 import { notifyUser, notifyStaff, discordWebhook } from '../notify.mjs';
 import { publicOrder } from './shop.mjs';
 import { TICKET_CATEGORIES, TICKET_CATEGORY_LABELS, TICKET_STATUS_LABELS, TICKET_PRIORITIES } from './client.mjs';
@@ -53,6 +53,7 @@ async function uniqueSlug(base, excludeId = null) {
 // ==================== PRODUITS ====================
 function mapProduct(p, catLabel = {}) {
   return {
+        photos: p.photos || [],
         id: p.id,
         slug: p.slug,
         name: p.name,
@@ -94,7 +95,12 @@ router.get(
     const rows = await all('SELECT * FROM products ORDER BY featured DESC, created_at DESC');
     const categories = await getCategories();
     const catLabel = Object.fromEntries(categories.map((c) => [c.id, c.label]));
-    ok(res, { products: rows.map((p) => mapProduct(p, catLabel)), categories });
+    const photos = await all('SELECT id, product_id, filename, data_url, position FROM product_photos ORDER BY position ASC, created_at ASC');
+    const byProduct = {};
+    for (const ph of photos) {
+      (byProduct[ph.product_id] ||= []).push({ id: ph.id, filename: ph.filename, url: ph.data_url });
+    }
+    ok(res, { products: rows.map((p) => mapProduct({ ...p, photos: byProduct[p.id] || [] }, catLabel)), categories });
   }),
 );
 
@@ -1068,6 +1074,224 @@ router.get(
       ? await all('SELECT c.*, k.prefix FROM api_calls c LEFT JOIN api_keys k ON k.id = c.key_id WHERE c.key_id = ? ORDER BY c.created_at DESC LIMIT ?', [keyId, limit])
       : await all('SELECT c.*, k.prefix FROM api_calls c LEFT JOIN api_keys k ON k.id = c.key_id ORDER BY c.created_at DESC LIMIT ?', [limit]);
     ok(res, { calls: rows });
+  }),
+);
+
+// ==================== PACKS : PHOTOS ET CODES ====================
+const PHOTO_RE = /^data:image\/(png|jpe?g|webp|gif);base64,/i;
+const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
+
+function validatePhoto(item) {
+  const dataUrl = String(item?.dataUrl || item?.url || '');
+  if (!PHOTO_RE.test(dataUrl)) return { error: 'Format d’image non pris en charge (PNG, JPEG, WEBP ou GIF).' };
+  if (dataUrl.length > MAX_PHOTO_BYTES * 1.4) return { error: 'Image trop lourde (4 Mo max).' };
+  return {
+    filename: String(item?.filename || 'photo').slice(0, 120),
+    dataUrl,
+  };
+}
+
+router.get(
+  '/products/:id/photos',
+  requirePermission('products.view'),
+  asyncRoute(async (req, res) => {
+    const product = await get('SELECT id FROM products WHERE id = ?', [req.params.id]);
+    if (!product) return fail(res, 404, 'not_found', 'Produit introuvable.');
+    const rows = await all('SELECT id, product_id, filename, data_url, position, created_at FROM product_photos WHERE product_id = ? ORDER BY position ASC, created_at ASC', [product.id]);
+    ok(res, { photos: rows.map((p) => ({ id: p.id, filename: p.filename, url: p.data_url, position: Number(p.position || 0), createdAt: p.created_at })) });
+  }),
+);
+
+router.post(
+  '/products/:id/photos',
+  requirePermission('products.manage'),
+  asyncRoute(async (req, res) => {
+    const product = await get('SELECT * FROM products WHERE id = ?', [req.params.id]);
+    if (!product) return fail(res, 404, 'not_found', 'Produit introuvable.');
+    const incoming = Array.isArray(req.body?.photos) ? req.body.photos : req.body?.dataUrl ? [req.body] : [];
+    if (!incoming.length) return fail(res, 400, 'no_photo', 'Aucune image fournie.');
+    if (incoming.length > 12) return fail(res, 400, 'too_many_photos', 'Maximum 12 photos par envoi.');
+    const existing = await get('SELECT COUNT(*) AS n FROM product_photos WHERE product_id = ?', [product.id]);
+    let position = Number(existing?.n || 0);
+    const added = [];
+    for (const item of incoming) {
+      const v = validatePhoto(item);
+      if (v.error) return fail(res, 400, 'invalid_photo', v.error);
+      const row = { id: uid('pho'), product_id: product.id, filename: v.filename, data_url: v.dataUrl, position, created_at: nowIso() };
+      await insert('product_photos', row);
+      added.push({ id: row.id, filename: row.filename, url: row.data_url });
+      position += 1;
+    }
+    if (!product.image_url && added[0]) await run('UPDATE products SET image_url = ?, updated_at = ? WHERE id = ?', [added[0].url, nowIso(), product.id]);
+    await audit(req.ctx, { action: 'product.photos_add', targetType: 'product', targetId: product.id, targetLabel: product.name, newValue: { added: added.length }, ip: clientIp(req) });
+    ok(res, { photos: added, added: added.length }, 201);
+  }),
+);
+
+router.delete(
+  '/products/:id/photos/:photoId',
+  requirePermission('products.manage'),
+  asyncRoute(async (req, res) => {
+    const photo = await get('SELECT * FROM product_photos WHERE id = ? AND product_id = ?', [req.params.photoId, req.params.id]);
+    if (!photo) return fail(res, 404, 'not_found', 'Photo introuvable.');
+    await run('DELETE FROM product_photos WHERE id = ?', [photo.id]);
+    await audit(req.ctx, { action: 'product.photo_remove', targetType: 'product', targetId: req.params.id, targetLabel: photo.filename, oldValue: { id: photo.id }, ip: clientIp(req) });
+    ok(res, { deleted: true });
+  }),
+);
+
+function parseCodeList(input) {
+  const raw = Array.isArray(input) ? input : String(input || '').split(/[\s,;]+/);
+  const out = [];
+  const invalid = [];
+  const seen = new Set();
+  for (const item of raw) {
+    const code = String(item || '').trim().toUpperCase().replace(/\s+/g, '');
+    if (!code) continue;
+    if (!/^[A-Z0-9][A-Z0-9._-]{2,79}$/.test(code)) {
+      if (invalid.length < 10) invalid.push(code.slice(0, 80));
+      continue;
+    }
+    if (seen.has(code)) continue;
+    seen.add(code);
+    out.push(code);
+  }
+  return { codes: out, invalid };
+}
+
+async function insertCodesChunked(productId, codes, source) {
+  let added = 0;
+  const stamp = nowIso();
+  for (let i = 0; i < codes.length; i += 120) {
+    const chunk = codes.slice(i, i + 120);
+    const values = [];
+    const params = [];
+    for (const code of chunk) {
+      values.push('(?,?,?,?,?,?,?)');
+      params.push(uid('cod'), productId, code, 'available', source, stamp, null);
+    }
+    const res = await run(`INSERT OR IGNORE INTO code_pool (id, product_id, code, status, source, created_at, used_at) VALUES ${values.join(',')}`, params);
+    added += res.changes;
+  }
+  return added;
+}
+
+router.get(
+  '/products/:id/codes',
+  requirePermission('products.view'),
+  asyncRoute(async (req, res) => {
+    const product = await get('SELECT * FROM products WHERE id = ?', [req.params.id]);
+    if (!product) return fail(res, 404, 'not_found', 'Produit introuvable.');
+    const rows = await all('SELECT id, code, status, source, order_id, user_id, used_by, created_at, used_at FROM code_pool WHERE product_id = ? ORDER BY CASE status WHEN \'available\' THEN 0 ELSE 1 END, created_at DESC LIMIT 2000', [product.id]);
+    const available = rows.filter((r) => r.status === 'available');
+    const used = rows.filter((r) => r.status !== 'available');
+    ok(res, {
+      availableCount: available.length,
+      usedCount: used.length,
+      codes: available.map((r) => ({ id: r.id, code: r.code, createdAt: r.created_at, source: r.source })),
+      used: used.slice(0, 100).map((r) => ({ id: r.id, code: r.code, usedAt: r.used_at, usedBy: r.used_by, orderId: r.order_id })),
+      product: mapProduct(product, await categoryLabels()),
+    });
+  }),
+);
+
+router.post(
+  '/products/:id/codes',
+  requirePermission('products.manage'),
+  asyncRoute(async (req, res) => {
+    const product = await get('SELECT * FROM products WHERE id = ?', [req.params.id]);
+    if (!product) return fail(res, 404, 'not_found', 'Produit introuvable.');
+    const { codes, invalid } = parseCodeList(req.body?.codes);
+    if (!codes.length) return fail(res, 400, 'no_codes', 'Aucun code valide fourni.');
+    if (codes.length > 10000) return fail(res, 400, 'too_many_codes', 'Maximum 10 000 codes par import.');
+    const unique = [];
+    const seen = new Set();
+    for (const code of codes) if (!seen.has(code)) { seen.add(code); unique.push(code); }
+    const inserted = await insertCodesChunked(product.id, unique, 'import');
+    const stock = await syncProductStock(product.id);
+    await audit(req.ctx, {
+      action: 'product.codes_import',
+      targetType: 'product',
+      targetId: product.id,
+      targetLabel: product.name,
+      newValue: { submitted: codes.length, added: inserted, skipped: codes.length - inserted, invalid: invalid.length, stock },
+      ip: clientIp(req),
+    });
+    ok(res, { added: inserted, skipped: codes.length - inserted, invalid, stock }, 201);
+  }),
+);
+
+router.post(
+  '/products/:id/codes/generate',
+  requirePermission('products.manage'),
+  asyncRoute(async (req, res) => {
+    const product = await get('SELECT * FROM products WHERE id = ?', [req.params.id]);
+    if (!product) return fail(res, 404, 'not_found', 'Produit introuvable.');
+    const count = Math.max(1, Math.min(1000, Math.round(Number(req.body?.count || 1))));
+    const generated = [];
+    let guard = 0;
+    while (generated.length < count && guard < count * 10) {
+      guard += 1;
+      const code = (await import('../util.mjs')).licenseCode();
+      const clash = await get('SELECT id FROM code_pool WHERE code = ?', [code]);
+      const lic = await get('SELECT id FROM licenses WHERE code = ?', [code]);
+      if (!clash && !lic) generated.push(code);
+    }
+    const added = await insertCodesChunked(product.id, generated, 'generated');
+    const stock = await syncProductStock(product.id);
+    await audit(req.ctx, { action: 'product.codes_generate', targetType: 'product', targetId: product.id, targetLabel: product.name, newValue: { requested: count, added, stock }, ip: clientIp(req) });
+    ok(res, { added, generated: generated.slice(0, 20), stock }, 201);
+  }),
+);
+
+router.delete(
+  '/products/:id/codes/:codeId',
+  requirePermission('products.manage'),
+  asyncRoute(async (req, res) => {
+    const row = await get('SELECT * FROM code_pool WHERE id = ? AND product_id = ?', [req.params.codeId, req.params.id]);
+    if (!row) return fail(res, 404, 'not_found', 'Code introuvable.');
+    if (row.status !== 'available') return fail(res, 409, 'code_used', 'Ce code a déjà été utilisé.');
+    await run('DELETE FROM code_pool WHERE id = ?', [row.id]);
+    const stock = await syncProductStock(req.params.id);
+    await audit(req.ctx, { action: 'product.code_delete', targetType: 'product', targetId: req.params.id, targetLabel: row.code, oldValue: { code: row.code }, newValue: { stock }, ip: clientIp(req) });
+    ok(res, { deleted: true, stock });
+  }),
+);
+
+router.post(
+  '/products/:id/codes/claim',
+  requirePermission('products.manage'),
+  asyncRoute(async (req, res) => {
+    const product = await get('SELECT * FROM products WHERE id = ?', [req.params.id]);
+    if (!product) return fail(res, 404, 'not_found', 'Produit introuvable.');
+    const available = await get("SELECT COUNT(*) AS n FROM code_pool WHERE product_id = ? AND status = 'available'", [product.id]);
+    if (Number(available?.n || 0) <= 0) return fail(res, 409, 'out_of_stock', 'Aucun code disponible dans ce pack. Importez ou générez un code d’abord.');
+    const order = {
+      id: uid('ord'),
+      ref: `NF-ADM${Date.now().toString(36).toUpperCase().slice(-5)}`,
+      user_id: req.ctx.user.id,
+      product_id: product.id,
+      quantity: 1,
+      amount_cents: 0,
+      currency: product.currency || 'EUR',
+      provider: 'admin_gift',
+      stripe_session_id: null,
+      stripe_payment_intent: null,
+      status: 'paid',
+      created_at: nowIso(),
+      paid_at: nowIso(),
+    };
+    await insert('orders', order);
+    const license = await issueLicenseForOrder({ order, product });
+    await notifyUser(order.user_id, {
+      kind: 'license',
+      title: 'Code récupéré gratuitement (admin)',
+      body: `Votre licence ${license.code} pour ${product.name} est disponible dans votre espace.`,
+      link: '/account',
+    });
+    await audit(req.ctx, { action: 'product.code_claim_admin', targetType: 'order', targetId: order.id, targetLabel: order.ref, newValue: { product: product.name, license: license.code, free: true }, ip: clientIp(req) });
+    const stock = await syncProductStock(product.id);
+    ok(res, { orderId: order.id, orderRef: order.ref, license: { id: license.id, code: license.code }, stock }, 201);
   }),
 );
 
